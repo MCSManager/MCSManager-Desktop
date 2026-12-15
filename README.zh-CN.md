@@ -48,8 +48,8 @@
 - `extraArgs`、`startDelayMs`（启动面板前等待的毫秒数）、`readyPort`
   （用于探测就绪状态的 TCP 端口）、`enabled`
 
-全局字段：`nodePath`（Node.js 可执行文件）、`panelUrl`（在面板标签页中打开的 URL）、
-`stopTimeoutMs`、`maxLogLines`、`language`。
+全局字段：`nodePath`（内置 `node_app.exe` 缺失时回退使用的 Node.js 可执行文件）、
+`panelUrl`（在面板标签页中打开的 URL）、`stopTimeoutMs`、`maxLogLines`、`language`。
 
 ## 运行
 

@@ -49,9 +49,10 @@ build is slow (`lto`, `codegen-units = 1`, `opt-level = 3`); minutes are normal.
   folders — they are runtime-generated, and `daemon/data/Config/global.json` holds
   the daemon access key (never ship it).
 - The service bundles are self-contained — never run `npm install` inside them.
-- Target machines need **Node 22+** on PATH (or set `nodePath` in Settings) and the
-  **WebView2 Runtime** (preinstalled on Windows 10/11; installers can bootstrap it,
-  the bare exe cannot).
+- Each service folder prefers its bundled `node_app.exe` at runtime. Only when that file
+  is missing do target machines need **Node 22+** on PATH (or `nodePath` in Settings).
+  They also need the **WebView2 Runtime** (preinstalled on Windows 10/11; installers can
+  bootstrap it, the bare exe cannot).
 - The panel auto-discovers the daemon via `../daemon/data/Config/global.json` —
   never separate the two folders.
 

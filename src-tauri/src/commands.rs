@@ -1,5 +1,5 @@
 use std::net::{TcpStream, ToSocketAddrs};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::Duration;
 
@@ -194,18 +194,43 @@ fn map_config_error(error: ConfigError) -> String {
     error.to_string()
 }
 
-pub(crate) fn make_spec(id: &str, service: &ServiceConfig, node_path: &str) -> ProcessSpec {
-    let (command, args) = service.command_and_args(node_path);
+const BUNDLED_NODE_EXE: &str = "node_app.exe";
+
+/// Prefers the Node runtime bundled in the service folder, falling back to the
+/// configured Node executable (default `node` resolved from PATH) when missing.
+fn resolve_node_command(service_dir: &Path, configured_node_path: &str) -> String {
+    if !service_dir.as_os_str().is_empty() {
+        let bundled = service_dir.join(BUNDLED_NODE_EXE);
+        if bundled.is_file() {
+            return bundled.to_string_lossy().into_owned();
+        }
+    }
+    configured_node_path.to_string()
+}
+
+fn make_spec_for_dir(
+    id: &str,
+    service: &ServiceConfig,
+    node_path: &str,
+    working_dir: &Path,
+) -> ProcessSpec {
+    let resolved_node = resolve_node_command(working_dir, node_path);
+    let (command, args) = service.command_and_args(&resolved_node);
     ProcessSpec {
         id: id.to_string(),
         display_name: id.to_string(),
         command,
         args,
-        working_dir: crate::config::service_dir(id)
-            .map(|dir| dir.to_string_lossy().into_owned())
-            .unwrap_or_default(),
+        working_dir: working_dir.to_string_lossy().into_owned(),
         start_delay_ms: service.start_delay_ms,
     }
+}
+
+pub(crate) fn make_spec(id: &str, service: &ServiceConfig, node_path: &str) -> ProcessSpec {
+    let working_dir = crate::config::service_dir(id)
+        .map(|dir| dir.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    make_spec_for_dir(id, service, node_path, Path::new(&working_dir))
 }
 
 pub(crate) fn build_spec(id: &str, config: &AppConfig) -> Result<ProcessSpec, String> {
@@ -774,5 +799,93 @@ mod tests {
             panel,
             crate::config::service_dir("panel").expect("panel dir")
         );
+    }
+
+    fn unique_temp_dir() -> PathBuf {
+        static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock before unix epoch")
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "mcsmanager-desktop-commands-test-{}-{}-{}",
+            std::process::id(),
+            n,
+            nanos
+        ));
+        std::fs::create_dir_all(&dir).expect("create temp dir");
+        dir
+    }
+
+    fn cleanup(dir: &std::path::Path) {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn resolve_node_command_prefers_bundled_node_app() {
+        let dir = unique_temp_dir();
+        let bundled = dir.join("node_app.exe");
+        std::fs::write(&bundled, "stub").expect("write bundled node stub");
+
+        let resolved = resolve_node_command(&dir, "C:/tools/node/node.exe");
+
+        assert_eq!(PathBuf::from(resolved), bundled);
+        cleanup(&dir);
+    }
+
+    #[test]
+    fn resolve_node_command_falls_back_when_bundled_node_app_missing() {
+        let dir = unique_temp_dir();
+
+        let resolved = resolve_node_command(&dir, "C:/tools/node/node.exe");
+
+        assert_eq!(resolved, "C:/tools/node/node.exe");
+        cleanup(&dir);
+    }
+
+    #[test]
+    fn resolve_node_command_ignores_non_file_node_app_entry() {
+        let dir = unique_temp_dir();
+        std::fs::create_dir(dir.join("node_app.exe")).expect("create directory node stub");
+
+        let resolved = resolve_node_command(&dir, "node");
+
+        assert_eq!(resolved, "node");
+        cleanup(&dir);
+    }
+
+    #[test]
+    fn make_spec_for_dir_prefers_bundled_node_app() {
+        let dir = unique_temp_dir();
+        let bundled = dir.join("node_app.exe");
+        std::fs::write(&bundled, "stub").expect("write bundled node stub");
+        let service = ServiceConfig::default();
+
+        let spec = make_spec_for_dir("panel", &service, "node", &dir);
+
+        assert_eq!(PathBuf::from(&spec.command), bundled);
+        assert_eq!(PathBuf::from(&spec.working_dir), dir);
+        assert_eq!(
+            spec.args,
+            [
+                "--enable-source-maps",
+                "--max-old-space-size=8192",
+                "app.js"
+            ]
+        );
+        cleanup(&dir);
+    }
+
+    #[test]
+    fn make_spec_for_dir_falls_back_to_configured_node() {
+        let dir = unique_temp_dir();
+        let service = ServiceConfig::default();
+
+        let spec = make_spec_for_dir("daemon", &service, "C:/tools/node/node.exe", &dir);
+
+        assert_eq!(spec.command, "C:/tools/node/node.exe");
+        assert_eq!(PathBuf::from(&spec.working_dir), dir);
+        cleanup(&dir);
     }
 }

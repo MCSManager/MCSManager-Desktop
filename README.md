@@ -52,8 +52,8 @@ Each service (`daemon` and `panel`) is configured with:
 - `extraArgs`, `startDelayMs` (milliseconds to wait before starting the panel), `readyPort`
   (TCP port polled for readiness), `enabled`
 
-Global fields: `nodePath` (Node.js executable), `panelUrl` (URL opened in the Panel tab),
-`stopTimeoutMs`, `maxLogLines`, `language`.
+Global fields: `nodePath` (fallback Node.js executable when the bundled `node_app.exe` is
+missing), `panelUrl` (URL opened in the Panel tab), `stopTimeoutMs`, `maxLogLines`, `language`.
 
 ## Run
 
